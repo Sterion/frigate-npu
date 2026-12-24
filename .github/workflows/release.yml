@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Frigate version and build number, e.g. 0.18.2-1
+        description: Frigate version and build number, e.g. 0.18.4-1
         required: true
 
 jobs:

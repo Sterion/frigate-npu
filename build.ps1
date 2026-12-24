@@ -5,8 +5,10 @@ Build Frigate for Intel Panther Lake from the pinned upstream release.
 .DESCRIPTION
 Clones Frigate at the tag in upstream.env into work/, refuses anything but the
 pinned commit, applies patches/ with git am (one commit per patch), copies
-overlay/ on top and builds the image into the local Docker image store.
-build.sh does the same on Linux.
+overlay/ on top and builds the image into the local image store. build.sh does the
+same on Linux.
+
+Builds with podman; set $env:CONTAINER_ENGINE = 'docker' to use Docker.
 
 .EXAMPLE
 ./build.ps1
@@ -17,6 +19,7 @@ build.sh does the same on Linux.
 .EXAMPLE
 ./build.ps1 -Tag ghcr.io/sterion/frigate-npu:test -Push
 #>
+#Requires -Version 7.4
 [CmdletBinding()]
 param(
   # Stop once work/ holds the patched tree, without building.
@@ -31,6 +34,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+
+$engine = $env:CONTAINER_ENGINE ? $env:CONTAINER_ENGINE : 'podman'
+$buildArgs = switch ($engine) {
+  # Podman's default OCI format has no HEALTHCHECK, and it builds one stage at a time
+  'podman' { 'build', '--format', 'docker', '--jobs', '4' }
+  'docker' { 'buildx', 'build', '--load' }
+  default { throw "CONTAINER_ENGINE is '$engine', expected podman or docker" }
+}
 
 $root = $PSScriptRoot
 $work = Join-Path $root 'work'
@@ -81,5 +92,28 @@ if ($Prepare) { return }
 
 $tagArgs = $Tag | ForEach-Object { '--tag', $_ }
 $labelArgs = $Label | ForEach-Object { '--label', $_ }
-docker buildx build --file (Join-Path $work 'docker/main/Dockerfile') --target frigate @tagArgs @labelArgs --load $work
-if ($Push) { $Tag | ForEach-Object { docker push $_ } }
+if ($engine -eq 'podman') {
+  # Podman's Windows client sends every file as rw-rw-rw-, so the context goes to the
+  # machine as a tar with the modes git holds and is built there.
+  $overlay = Join-Path $root 'overlay'
+  $added = @(Get-ChildItem $overlay -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($overlay, $_.FullName).Replace('\', '/') })
+  $executable = @(git -C $overlay ls-files --stage | Where-Object { $_ -like '100755 *' } | ForEach-Object { $_.Split("`t")[1] })
+  $env:GIT_INDEX_FILE = Join-Path $work '.git/frigate-npu-context'
+  try {
+    git -C $work read-tree HEAD
+    git -C $work add --force frigate/version.py web/.env @added
+    git -C $work update-index --chmod=+x @executable
+    $tree = git -C $work write-tree
+  } finally {
+    Remove-Item Env:GIT_INDEX_FILE
+  }
+  # A fixed mtime keeps unchanged layers cached between builds
+  $mtime = git -C $work show -s --format=%cI $pin.FRIGATE_COMMIT
+  $options = @($buildArgs) + $tagArgs + $labelArgs | ForEach-Object { "'" + $_.Replace("'", "'\''") + "'" }
+  $command = 'set -e; dir=$(mktemp -d -p /var/tmp); trap ''rm -rf "$dir"'' EXIT; tar -xp -C "$dir"; ' +
+    "podman $options --file `"`$dir/docker/main/Dockerfile`" --target frigate `"`$dir`""
+  git -C $work -c tar.umask=022 archive --format=tar "--mtime=$mtime" $tree | podman machine ssh $command
+} else {
+  docker @buildArgs --file (Join-Path $work 'docker/main/Dockerfile') --target frigate @tagArgs @labelArgs $work
+}
+if ($Push) { $Tag | ForEach-Object { & $engine push $_ } }

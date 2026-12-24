@@ -10,20 +10,22 @@ pip runs with --ignore-installed because apt-installed Python modules on the
 3.11 path cannot be uninstalled by pip.
 
 PPAs are read from a dated Launchpad snapshot so rebuilds are reproducible.
+deadsnakes has its own date: Launchpad has no snapshot of it from before
+mid-November 2026.
 ---
- docker/main/Dockerfile          | 23 ++++++++++++++++-------
+ docker/main/Dockerfile          | 26 +++++++++++++++++++-------
  docker/main/build_nginx.sh      |  2 ++
  docker/main/build_sqlite_vec.sh |  2 ++
  docker/main/install_deps.sh     | 32 +++++++++-----------------------
  docker/main/install_ppa.sh      | 28 ++++++++++++++++++++++++++++
- 5 files changed, 57 insertions(+), 30 deletions(-)
+ 5 files changed, 60 insertions(+), 30 deletions(-)
  create mode 100755 docker/main/install_ppa.sh
 
 diff --git a/docker/main/Dockerfile b/docker/main/Dockerfile
-index bf17146..594f426 100644
+index bf17146e..b78022c1 100644
 --- a/docker/main/Dockerfile
 +++ b/docker/main/Dockerfile
-@@ -6,8 +6,11 @@ ARG DEBIAN_FRONTEND=noninteractive
+@@ -6,8 +6,13 @@ ARG DEBIAN_FRONTEND=noninteractive
  # Globally set pip break-system-packages option to avoid having to specify it every time
  ARG PIP_BREAK_SYSTEM_PACKAGES=1
  
@@ -34,14 +36,16 @@ index bf17146..594f426 100644
 +
 +# Launchpad PPAs are read as they were at this moment
 +ARG PPA_SNAPSHOT=20261020T000000Z
++# Launchpad has no deadsnakes snapshot from before mid-November 2026
++ARG DEADSNAKES_SNAPSHOT=20261220T000000Z
  
  # A hook that allows us to inject commands right after the base images
  ARG BASE_HOOK=
-@@ -157,15 +160,19 @@ FROM base AS wheels
+@@ -157,15 +162,19 @@ FROM base AS wheels
  ARG DEBIAN_FRONTEND
  ARG TARGETARCH
  ARG DEBUG=false
-+ARG PPA_SNAPSHOT
++ARG DEADSNAKES_SNAPSHOT
  
  # Use a separate container to build wheels to prevent build dependencies in final image
 -RUN apt-get -qq update \
@@ -50,7 +54,7 @@ index bf17146..594f426 100644
      && apt-get -qq install -y \
 -    apt-transport-https wget unzip \
 +    apt-transport-https wget unzip gnupg ca-certificates \
-+    && /deps/install_ppa.sh deadsnakes/ppa F23C5A6CF475977595C89F51BA6932366A755776 \
++    && PPA_SNAPSHOT="$DEADSNAKES_SNAPSHOT" /deps/install_ppa.sh deadsnakes/ppa F23C5A6CF475977595C89F51BA6932366A755776 \
      && apt-get -qq update \
      && apt-get -qq install -y \
      python3.11 \
@@ -59,7 +63,7 @@ index bf17146..594f426 100644
      # opencv dependencies
      build-essential cmake git pkg-config libgtk-3-dev \
      libavcodec-dev libavformat-dev libswscale-dev libv4l-dev \
-@@ -183,7 +190,7 @@ RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
+@@ -183,7 +192,7 @@ RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
  
  RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
      && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
@@ -68,15 +72,16 @@ index bf17146..594f426 100644
  
  COPY docker/main/requirements.txt /requirements.txt
  COPY docker/main/requirements-dev.txt /requirements-dev.txt
-@@ -222,6 +229,7 @@ COPY docker/main/rootfs/ /
+@@ -222,6 +231,8 @@ COPY docker/main/rootfs/ /
  FROM slim-base AS deps
  ARG TARGETARCH
  ARG BASE_IMAGE
 +ARG PPA_SNAPSHOT
++ARG DEADSNAKES_SNAPSHOT
  
  ARG DEBIAN_FRONTEND
  # http://stackoverflow.com/questions/48162574/ddg#49462622
-@@ -263,6 +271,7 @@ ENV PATH="/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PA
+@@ -263,6 +274,7 @@ ENV PATH="/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PA
  
  # Install dependencies
  RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
@@ -84,7 +89,7 @@ index bf17146..594f426 100644
      /deps/install_deps.sh
  
  ENV DEFAULT_FFMPEG_VERSION="8.0"
-@@ -270,10 +279,10 @@ ENV INCLUDED_FFMPEG_VERSIONS="${DEFAULT_FFMPEG_VERSION}:7.0:5.0"
+@@ -270,10 +282,10 @@ ENV INCLUDED_FFMPEG_VERSIONS="${DEFAULT_FFMPEG_VERSION}:7.0:5.0"
  
  RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
      && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
@@ -98,10 +103,10 @@ index bf17146..594f426 100644
  # Install Axera Engine
  RUN pip3 install https://github.com/AXERA-TECH/pyaxengine/releases/download/0.1.3-frigate/axengine-0.1.3-py3-none-any.whl
 diff --git a/docker/main/build_nginx.sh b/docker/main/build_nginx.sh
-index 708a4cb..04c174a 100755
+index f7021623..83fe4e6c 100755
 --- a/docker/main/build_nginx.sh
 +++ b/docker/main/build_nginx.sh
-@@ -12,6 +12,8 @@ source /etc/os-release
+@@ -11,6 +11,8 @@ source /etc/os-release
  
  if [[ "$VERSION_ID" == "12" ]]; then
      sed -i '/^Types:/s/deb/& deb-src/' /etc/apt/sources.list.d/debian.sources
@@ -111,7 +116,7 @@ index 708a4cb..04c174a 100755
      cp /etc/apt/sources.list /etc/apt/sources.list.d/sources-src.list
      sed -i 's|deb http|deb-src http|g' /etc/apt/sources.list.d/sources-src.list
 diff --git a/docker/main/build_sqlite_vec.sh b/docker/main/build_sqlite_vec.sh
-index 8036c6f..fb869c1 100755
+index 8036c6f5..fb869c1a 100755
 --- a/docker/main/build_sqlite_vec.sh
 +++ b/docker/main/build_sqlite_vec.sh
 @@ -8,6 +8,8 @@ source /etc/os-release
@@ -124,7 +129,7 @@ index 8036c6f..fb869c1 100755
      cp /etc/apt/sources.list /etc/apt/sources.list.d/sources-src.list
      sed -i 's|deb http|deb-src http|g' /etc/apt/sources.list.d/sources-src.list
 diff --git a/docker/main/install_deps.sh b/docker/main/install_deps.sh
-index e197ce1..1d300fa 100755
+index e197ce1b..eace5fd2 100755
 --- a/docker/main/install_deps.sh
 +++ b/docker/main/install_deps.sh
 @@ -12,7 +12,6 @@ apt-get -qq install --no-install-recommends -y \
@@ -141,7 +146,7 @@ index e197ce1..1d300fa 100755
  
 -update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
 +# Frigate's wheels are built for Python 3.11, Ubuntu 24.04 ships 3.12
-+/deps/install_ppa.sh deadsnakes/ppa F23C5A6CF475977595C89F51BA6932366A755776
++PPA_SNAPSHOT="${DEADSNAKES_SNAPSHOT:-}" /deps/install_ppa.sh deadsnakes/ppa F23C5A6CF475977595C89F51BA6932366A755776
 +apt-get -qq update
 +apt-get -qq install --no-install-recommends -y python3.11 python3.11-distutils
  
@@ -199,7 +204,7 @@ index e197ce1..1d300fa 100755
      "https://github.com/mikefarah/yq/releases/download/v4.48.2/yq_linux_$(dpkg --print-architecture)" \
 diff --git a/docker/main/install_ppa.sh b/docker/main/install_ppa.sh
 new file mode 100755
-index 0000000..802ed36
+index 00000000..802ed36d
 --- /dev/null
 +++ b/docker/main/install_ppa.sh
 @@ -0,0 +1,28 @@

@@ -9,6 +9,8 @@ Usage: ./build.sh [--prepare] [--version VERSION] [--tag IMAGE]... [--label KEY=
   --version  version Frigate reports (default <frigate version>-npu-<commit>)
   --tag      image name and tag, repeatable (default frigate-npu:local)
   --label    image label, repeatable
+
+Builds with podman; set CONTAINER_ENGINE=docker to use Docker.
 EOF
 }
 
@@ -17,6 +19,7 @@ work=$root/work
 marker=$work/.git/frigate-npu-prepared
 
 prepare=false
+engine=${CONTAINER_ENGINE:-podman}
 version=""
 tags=()
 labels=()
@@ -30,6 +33,12 @@ while [[ $# -gt 0 ]]; do
     *) usage >&2; exit 2 ;;
   esac
 done
+case $engine in
+  # Podman's default OCI format has no HEALTHCHECK, and it builds one stage at a time
+  podman) build=(podman build --format docker --jobs 4) ;;
+  docker) build=(docker buildx build --load) ;;
+  *) echo "CONTAINER_ENGINE is '$engine', expected podman or docker" >&2; exit 2 ;;
+esac
 [[ ${#tags[@]} -gt 0 ]] || tags=(frigate-npu:local)
 
 source "$root/upstream.env"
@@ -68,4 +77,4 @@ tag_args=()
 for tag in "${tags[@]}"; do
   tag_args+=(--tag "$tag")
 done
-docker buildx build --file "$work/docker/main/Dockerfile" --target frigate "${tag_args[@]}" "${labels[@]}" --load "$work"
+"${build[@]}" --file "$work/docker/main/Dockerfile" --target frigate "${tag_args[@]}" "${labels[@]}" "$work"

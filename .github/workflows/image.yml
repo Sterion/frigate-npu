@@ -42,6 +42,7 @@ jobs:
 
       - name: Build
         env:
+          CONTAINER_ENGINE: docker
           VERSION: ${{ inputs.version }}
           REFS: ${{ steps.tags.outputs.refs }}
         run: |

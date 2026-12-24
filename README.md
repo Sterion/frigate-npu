@@ -1,11 +1,11 @@
 # Frigate for Intel Panther Lake
 
-[Frigate](https://github.com/blakeblackshear/frigate) 0.18.2, rebuilt on Ubuntu 24.04
+[Frigate](https://github.com/blakeblackshear/frigate) 0.18.4, rebuilt on Ubuntu 24.04
 with an Intel stack new enough for Panther Lake (Intel Core Ultra series 3): the Xe3
 iGPU for VA-API decode and OpenVINO `GPU`, and the NPU50xx for OpenVINO `NPU`.
 
-Four small patches in [`patches/`](patches), applied to a pinned upstream commit,
-make up the whole difference from stock Frigate: three change its Docker build, and
+Five small patches in [`patches/`](patches), applied to a pinned upstream commit,
+make up the whole difference from stock Frigate: four change its Docker build, and
 one lets you switch off NPU turbo (see [NPU turbo](#npu-turbo)).
 
 > This build stands on the work of [@timothystewart6](https://github.com/timothystewart6)
@@ -13,7 +13,7 @@ one lets you switch off NPU turbo (see [NPU turbo](#npu-turbo)).
 > worked out why Frigate could not use the Panther Lake NPU and GPU, and how to fix it,
 > for Frigate 0.17.2. See [Credits](#credits).
 
-| | Upstream 0.18.2 | This build |
+| | Upstream 0.18.4 | This build |
 |---|---|---|
 | Base | Debian 12 | Ubuntu 24.04, Python 3.11 from deadsnakes |
 | OpenVINO | 2025.4 | 2026.3.1 |
@@ -42,8 +42,8 @@ measurements for CPU, GPU and NPU detection.
 ghcr.io/sterion/frigate-npu:<version>
 ```
 
-Versions are the Frigate version and a build number, e.g. `0.18.2-1`; `latest` and
-`0.18.2` follow the newest build.
+Versions are the Frigate version and a build number, e.g. `0.18.4-1`; `latest` and
+`0.18.4` follow the newest build.
 
 ## Running it
 
@@ -207,8 +207,9 @@ runs a model on the GPU and the NPU and probes VA-API on every render node.
 ./build.sh --prepare            # patched tree in work/ only
 ```
 
-`build.ps1` does the same on Windows. A cold build took 13 minutes on a 24-thread
-machine and needs ~24 GB of disk.
+`build.ps1` does the same on Windows. Both use Podman; set `CONTAINER_ENGINE=docker` to
+build with Docker instead. A cold build took 13 minutes on a 24-thread machine and needs
+~24 GB of disk.
 
 The build clones Frigate at the tag in [`upstream.env`](upstream.env), refuses
 anything but the pinned commit, applies the patches with `git am` and copies
@@ -222,9 +223,9 @@ rm patches/*.patch
 git -C work format-patch -N --zero-commit --no-signature -o ../patches <FRIGATE_COMMIT>
 ```
 
-The pins that live in the patches: `PPA_SNAPSHOT` (Dockerfile), the NPU driver URL
-and SHA-256 (`install_deps.sh`) and OpenVINO (`requirements-wheels.txt`,
-`requirements-ov.txt`).
+The pins that live in the patches: `PPA_SNAPSHOT` and `DEADSNAKES_SNAPSHOT`
+(Dockerfile), the NPU driver URL and SHA-256 (`install_deps.sh`) and OpenVINO
+(`requirements-wheels.txt`, `requirements-ov.txt`).
 
 ## Credits
 
@@ -241,7 +242,7 @@ part for Frigate 0.17.2:
 - proved the NPU really runs the model, and measured CPU, GPU and NPU detection in a
   real Frigate setup, down to the wall power.
 
-This repository carries that work forward to Frigate 0.18.2 as a patch series, with
+This repository carries that work forward to Frigate 0.18.4 as a patch series, with
 newer NPU, GPU and OpenVINO releases.
 
 [Frigate](https://github.com/blakeblackshear/frigate) is the NVR all of this runs on.

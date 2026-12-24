@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ruben Andersen <sterion@sterion.dk>
+Date: Thu, 24 Dec 2026 16:11:02 +0100
+Subject: [PATCH] Let Podman build the Dockerfile
+
+Podman differs from BuildKit in two ways that stop the build:
+
+- It rejects --link on ADD. The option only lets BuildKit reuse the go2rtc layer
+  when an earlier one changes; the image comes out the same without it.
+- A stage does not inherit the ARGs of the stage it starts from, so pip did not
+  see PIP_BREAK_SYSTEM_PACKAGES. Each stage that runs pip declares it itself.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ docker/main/Dockerfile | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/docker/main/Dockerfile b/docker/main/Dockerfile
+index ac208ca..c559917 100644
+--- a/docker/main/Dockerfile
++++ b/docker/main/Dockerfile
+@@ -60,7 +60,7 @@ RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
+ FROM scratch AS go2rtc
+ ARG TARGETARCH
+ WORKDIR /rootfs/usr/local/go2rtc/bin
+-ADD --link --chmod=755 "https://github.com/AlexxIT/go2rtc/releases/download/v1.9.14/go2rtc_linux_${TARGETARCH}" go2rtc
++ADD --chmod=755 "https://github.com/AlexxIT/go2rtc/releases/download/v1.9.14/go2rtc_linux_${TARGETARCH}" go2rtc
+ 
+ FROM wget AS tempio
+ ARG TARGETARCH
+@@ -77,6 +77,7 @@ RUN --mount=type=bind,source=docker/main/install_tempio.sh,target=/deps/install_
+ # Download and Convert OpenVino model
+ FROM base_host AS ov-converter
+ ARG DEBIAN_FRONTEND
++ARG PIP_BREAK_SYSTEM_PACKAGES
+ 
+ # Install OpenVINO for model conversion
+ COPY docker/main/requirements-ov.txt /requirements-ov.txt
+@@ -152,6 +153,7 @@ RUN --mount=type=bind,source=docker/main/install_s6_overlay.sh,target=/deps/inst
+ 
+ FROM base AS wheels
+ ARG DEBIAN_FRONTEND
++ARG PIP_BREAK_SYSTEM_PACKAGES
+ ARG TARGETARCH
+ ARG DEBUG=false
+ ARG DEADSNAKES_SNAPSHOT
+@@ -226,6 +228,7 @@ ARG PPA_SNAPSHOT
+ ARG DEADSNAKES_SNAPSHOT
+ 
+ ARG DEBIAN_FRONTEND
++ARG PIP_BREAK_SYSTEM_PACKAGES
+ # http://stackoverflow.com/questions/48162574/ddg#49462622
+ ARG APT_KEY_DONT_WARN_ON_DANGEROUS_USAGE=DontWarn
+ 
